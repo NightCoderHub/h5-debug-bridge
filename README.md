@@ -22,7 +22,7 @@
 
 ```
 h5-debug-bridge/
-├── index.html              # H5 入口，引入微信 JS-SDK 与 uni.webview SDK，并保存桥接引用
+├── index.html              # H5 入口，引入微信 JS-SDK(jweixin,提供 wx.miniProgram.*) 与 DCloud 的 uni.webview 桥接 SDK，并保存桥接引用
 ├── main.js                 # 应用入口，初始化 VConsole 与 Vue3 SSR App
 ├── App.vue                 # 应用根组件（生命周期钩子）
 ├── pages.json              # 页面路由与全局样式配置
@@ -33,7 +33,7 @@ h5-debug-bridge/
 │   └── index/
 │       └── index.vue       # 调试主页：环境检测、消息发送、页面导航
 └── static/
-    ├── uni.webview.1.5.8.js# 微信小程序 web-view JSSDK
+    ├── uni.webview.1.5.8.js# DCloud 跨平台 web-view 通信桥接 SDK（微信端内部转发至 wx.miniProgram.*）
     └── logo.png            # 应用图标
 ```
 
@@ -86,7 +86,9 @@ npm run build:h5
 // 小程序页面的 js，接收 H5 发来的消息
 Page({
   onWebviewMessage(e) {
-    console.log('收到 H5 消息：', e.detail.data)
+    // e.detail = { data }，data 是数组：每次 postMessage({ data: X }) 的 X 累积为一个元素
+    console.log('收到 H5 消息数组：', e.detail.data)
+    e.detail.data.forEach((msg, i) => console.log(`第 ${i + 1} 条：`, msg))
   }
 })
 ```
@@ -94,9 +96,10 @@ Page({
 ### 2. H5 端（本项目）
 
 - **发送消息**：调用 `window.__uniWebView.postMessage({ data: {...} })`。
-  - 注意：`postMessage` 的消息**不会立即**送达，而是在小程序**后退、组件销毁、分享**时才触发。
+  - 注意：`postMessage` 的消息**不会立即**送达，而是在小程序**后退、组件销毁、分享、复制链接（基础库 2.31.1 起）** 时才触发 `bindmessage` 回调。
     本项目的「postMessage 发送消息」按钮在发送后会紧跟 `navigateBack`，
     以保证消息能在页面后退时被小程序即时收到（这是微信 web-view 的已知行为）。
+  - 回调参数 `e.detail.data` 是**数组**，元素为各次 `postMessage` 传入的 `data`；取值需 `e.detail.data[0]` 或遍历，勿直接 `e.detail.data.xxx`。
 - **环境判断**：调用 `window.__uniWebView.getEnv((res) => {...})` 区分运行环境。
 - **页面跳转**：直接调用 `navigateTo` / `switchTab` 等 API，目标路径为小程序内页面路径。
 
@@ -124,7 +127,7 @@ webView.postMessage({ data: { action: 'userMessage', content: 'hello' } })
 
 ## 注意事项
 
-- `postMessage` 的触发时机依赖小程序侧行为（后退/销毁/分享），调试时请留意此限制。
+- `postMessage` 的触发时机依赖小程序侧行为（后退/销毁/分享/复制链接(2.31.1)），调试时请留意此限制。
 - `manifest.json` 中已放开微信小程序 `urlCheck`，便于本地联调；正式发布前请按需校验业务域名。
 - 微信 JS-SDK（`jweixin-1.6.0.js`）在 `index.html` 中以 CDN 方式引入，离线环境需替换为本地副本。
 - VConsole 仅建议在调试阶段使用，生产环境请移除或按需关闭。
